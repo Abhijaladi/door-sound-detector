@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sound Detector</title>
+<meta name="description" content="Hears a knock or a call at the door and rings in your headphones.">
+<!-- The page may only talk to its own site, so audio cannot be sent anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0b0908">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Sound Detector">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-phase="off">
+<main>
+  <section class="stage" aria-label="Detector">
+    <p id="clock" class="clock"></p>
+    <p id="status" class="status" role="status"></p>
+    <p id="detail" class="detail"></p>
+
+    <div id="alert" class="alert" role="alert" hidden>
+      <strong id="alert-title"></strong>
+      <span id="alert-text"></span>
+      <button id="alert-action" type="button" hidden></button>
+    </div>
+
+    <div class="meter" role="img" aria-label="Live sound level with the trigger line">
+      <div class="track"><div id="fill" class="fill"></div><div id="line" class="line"></div></div>
+      <div class="scale"><span id="level">Meter starts with the mic</span><span id="need"></span></div>
+    </div>
+
+    <button id="toggle" class="toggle" type="button">Start</button>
+    <p id="wake-note" class="note" hidden>The screen may turn off by itself, which stops listening. Set Settings &gt; Display &amp; Brightness &gt; Auto-Lock to Never tonight.</p>
+  </section>
+
+  <section class="controls" aria-label="Settings">
+    <div class="group">
+      <label for="sensitivity">Sensitivity <output id="sensitivity-out" for="sensitivity"></output></label>
+      <input id="sensitivity" type="range" min="1" max="100">
+      <p class="note">Knock on the door while it listens. The meter should cross the line.</p>
+    </div>
+
+    <div class="group">
+      <label for="volume">Alarm volume <output id="volume-out" for="volume"></output></label>
+      <input id="volume" type="range" min="1" max="100">
+      <p id="volume-note" class="note"></p>
+      <button id="test" class="secondary" type="button">Test alarm</button>
+      <div class="row">
+        <label for="length">Alarm rings for</label>
+        <select id="length">
+          <option value="5">5 seconds</option><option value="15">15 seconds</option>
+          <option value="30">30 seconds</option><option value="60">1 minute</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Only active between</h2>
+      <div class="row">
+        <label for="start">From</label><input id="start" type="time" required>
+        <label for="end">to</label><input id="end" type="time" required>
+      </div>
+      <div class="row">
+        <label class="check"><input id="backup-on" type="checkbox"> Backup alarm at</label>
+        <input id="backup" type="time" required aria-label="Backup alarm time">
+      </div>
+      <p class="note">The backup rings even if nothing was heard, until you stop it or for 2 minutes.</p>
+    </div>
+
+    <div class="group">
+      <label class="check"><input id="guard" type="checkbox"> Headphone guard</label>
+      <p class="note">Plays quiet beeps and listens for them. If the mic hears the alarm in the room, the alarm is silenced so only headphones can play it.</p>
+      <button id="check" class="secondary" type="button" disabled>Check headphones</button>
+      <div class="row" id="mic-row" hidden>
+        <label for="mic">Microphone</label>
+        <select id="mic"></select>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="row"><h2>Last 20 triggers</h2><button id="clear" class="link" type="button">Clear</button></div>
+      <ol id="log" class="log"></ol>
+      <p id="log-empty" class="note">Nothing yet.</p>
+    </div>
+    <p class="note">Sound is measured on this device and thrown away. It is never recorded, saved or sent.</p>
+  </section>
+</main>
+
+<div id="night" class="night" hidden aria-hidden="true"></div>
+
+<div id="alarm" class="alarm" role="alertdialog" aria-labelledby="alarm-title" hidden>
+  <p id="alarm-title"></p>
+  <button id="dismiss" type="button">Stop alarm</button>
+</div>
+
+<noscript>Sound Detector needs JavaScript.</noscript>
+<script src="js/core.js" defer></script>
+<script src="js/schedule.js" defer></script>
+<script src="js/audio.js" defer></script>
+<script src="js/app.js" defer></script>
+</body>
+</html>

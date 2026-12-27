@@ -1,0 +1,11 @@
+{
+  "name": "sound-detector",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Hears a door knock or a call and rings an alarm in your headphones",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test"
+  }
+}
