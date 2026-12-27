@@ -23,11 +23,13 @@
     <p id="clock" class="clock"></p>
     <p id="status" class="status" role="status"></p>
     <p id="detail" class="detail"></p>
+    <p id="hint" class="hint" role="status" hidden></p>
 
     <div id="alert" class="alert" role="alert" hidden>
       <strong id="alert-title"></strong>
       <span id="alert-text"></span>
       <button id="alert-action" type="button" hidden></button>
+      <button id="alert-other" class="plain" type="button" hidden></button>
     </div>
 
     <div class="meter" role="img" aria-label="Live sound level with the trigger line">
@@ -36,6 +38,8 @@
     </div>
 
     <button id="toggle" class="toggle" type="button">Start</button>
+    <button id="setup" class="secondary" type="button">Set up with 3 knocks</button>
+    <button id="knock" class="secondary" type="button">Test a knock now</button>
     <p id="wake-note" class="note" hidden>The screen may turn off by itself, which stops listening. Set Settings &gt; Display &amp; Brightness &gt; Auto-Lock to Never tonight.</p>
   </section>
 
@@ -43,7 +47,7 @@
     <div class="group">
       <label for="sensitivity">Sensitivity <output id="sensitivity-out" for="sensitivity"></output></label>
       <input id="sensitivity" type="range" min="1" max="100">
-      <p class="note">Knock on the door while it listens. The meter should cross the line.</p>
+      <p class="note">“Set up with 3 knocks” sets this for your door.</p>
     </div>
 
     <div class="group">
@@ -88,6 +92,10 @@
       <ol id="log" class="log"></ol>
       <p id="log-empty" class="note">Nothing yet.</p>
     </div>
+    <details class="group">
+      <summary>Details for troubleshooting</summary>
+      <p id="details" class="note"></p>
+    </details>
     <p class="note">Sound is measured on this device and thrown away. It is never recorded, saved or sent.</p>
   </section>
 </main>

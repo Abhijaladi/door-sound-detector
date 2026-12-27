@@ -8,7 +8,7 @@
   const HOP = 256;            // samples per level measurement (~5 ms)
   const ENVELOPE_HOPS = 4;    // level = mean power of the last ~21 ms
   const CONFIRM_HOPS = 2;     // hops in a row over the line, rejects single-sample glitches
-  const FLOOR_DB = -65;       // a silent room counts as this loud, so a rustle is not a "jump"
+  const FLOOR_DB = -72;       // a silent room counts as this loud, so a rustle is not a "jump"
   const SILENCE_DB = -120;
   const TONES = [1900, 2600]; // Hz: the two alternating alarm notes
   const TONE_WINDOW = 16;     // blocks (~340 ms) searched for both notes

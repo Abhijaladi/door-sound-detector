@@ -32,6 +32,8 @@ button { cursor: pointer; border: 0; -webkit-user-select: none; user-select: non
 .status { margin-top: 12px; font-size: 1.3rem; font-weight: 600; color: var(--amber); }
 .detail { color: var(--soft); min-height: 1.45em; }
 
+.hint { margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--amber); }
+
 .alert {
   margin-top: 16px; padding: 14px 16px; text-align: left;
   background: #35140d; border: 1px solid var(--red); border-radius: 12px;
@@ -41,6 +43,8 @@ button { cursor: pointer; border: 0; -webkit-user-select: none; user-select: non
   display: block; margin-top: 10px; padding: 11px 16px; min-height: 44px;
   background: var(--red); color: #230a04; font-weight: 600; border-radius: 10px;
 }
+
+.alert button.plain { background: none; color: var(--text); padding: 11px 0; text-align: left; text-decoration: underline; }
 
 .meter { margin: 24px 0; }
 .track { position: relative; height: 28px; background: var(--panel); border: 1px solid var(--edge); border-radius: 8px; }
@@ -78,6 +82,8 @@ input[type=time], select {
 }
 button:disabled { opacity: .45; cursor: default; }
 .link { background: none; color: var(--amber); min-height: 44px; padding: 0 4px; }
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+#details { white-space: pre-line; -webkit-user-select: text; user-select: text; }
 .log { list-style: none; padding: 0; }
 .log li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--edge); font-variant-numeric: tabular-nums; }
 .log span:last-child { color: var(--soft); text-align: right; }
@@ -85,7 +91,7 @@ button:disabled { opacity: .45; cursor: default; }
 /* Night screen: only the clock, status and meter remain, barely lit. */
 .night { position: fixed; inset: 0; z-index: 5; }
 body.dim, html:has(body.dim) { background: #000; overflow: hidden; }
-body.dim .controls, body.dim .toggle, body.dim .stage > .note { visibility: hidden; }
+body.dim .controls, body.dim .toggle, body.dim .stage > .secondary, body.dim .stage > .note { visibility: hidden; }
 body.dim .stage { opacity: .28; padding-top: 18vh; }
 body.dim .stage:has(.alert:not([hidden])) { opacity: .6; }
 

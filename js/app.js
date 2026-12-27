@@ -8,6 +8,8 @@
   const BACKUP_SECONDS = 120;
   const TEST_SECONDS = 3;
   const DIM_AFTER_MS = 12000;
+  const KNOCKS = 3;
+  const VERSION = '1.1';
 
   // ---------- Saved settings and log ----------
   const defaults = {
@@ -26,7 +28,7 @@
 
   // ---------- State ----------
   // off, starting, checking, ready (listening or waiting for the window),
-  // ringing, cooldown, trouble
+  // calibrating, ringing, cooldown, trouble
   const engine = new globalThis.AudioEngine();
   let phase = 'off';
   let run = 0;            // changes on every start/stop, so stale async work can tell
@@ -35,13 +37,20 @@
   let leaking = false;
   let testing = false;    // engine was started only for a test
   let recheck = false;    // headphones may have changed, check when idle
-  let ringTimer, coolTimer, retryTimer, deviceTimer;
+  let testUntil = 0;      // knock test: active whatever the hours
+  let knocks = [];        // peak dB above background of each setup knock
+  let peak = null;
+  let listenFrom = 0;
+  let otherAction = null;
+  let ringTimer, coolTimer, retryTimer, deviceTimer, setupTimer, hintTimer;
   let ringKind = '';
   let wakeLock = null;
   let lastTouch = Date.now();
   let alertAction = null;
 
-  const active = () => ['ready', 'ringing', 'cooldown', 'checking'].includes(phase);
+  const active = () => ['ready', 'ringing', 'cooldown', 'checking', 'calibrating'].includes(phase);
+  const knockTest = () => Date.now() < testUntil;
+  const isOpen = () => knockTest() || inWindow(new Date(), settings.start, settings.end);
 
   // ---------- Screen ----------
   const timeText = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -52,7 +61,7 @@
 
   function render() {
     const now = new Date();
-    const open = inWindow(now, settings.start, settings.end);
+    const open = isOpen();
     document.body.dataset.phase = phase;
     $('clock').textContent = timeText(now);
     const text = {
@@ -61,22 +70,31 @@
       checking: ['Checking headphones…', 'You should hear soft beeps in your headphones only.'],
       ringing: ['Alarm ringing', ''],
       cooldown: ['Alarm finished', 'Listening again in a few seconds.'],
+      calibrating: [`Knock ${KNOCKS} times`, `${knocks.length} of ${KNOCKS} heard. Leave a second between knocks.`],
       trouble: ['Not listening', ''],
-      ready: open
+      ready: knockTest() ? ['Testing', 'Knock on the door or call out. The alarm should ring.'] : open
         ? ['Listening', `Until ${clockText(settings.end)}`]
-        : ['Waiting', `Starts listening at ${clockText(settings.start)}`],
+        : ['Waiting', `Knocks are ignored until ${clockText(settings.start)}`],
     }[phase].slice();
-    if (settings.backupOn && phase === 'ready') text[1] += ` · Backup ${clockText(settings.backup)}`;
+    if (settings.backupOn && phase === 'ready' && !knockTest()) text[1] += ` · Backup ${clockText(settings.backup)}`;
     $('status').textContent = text[0];
     $('detail').textContent = text[1];
     $('toggle').textContent = phase === 'off' || phase === 'trouble' ? 'Start' : 'Stop';
     $('check').disabled = phase !== 'ready';
-    $('test').disabled = !['off', 'trouble', 'ready'].includes(phase);
+    for (const id of ['test', 'knock', 'setup']) $(id).disabled = !['off', 'trouble', 'ready'].includes(phase);
+    $('details').textContent = [
+      `Version ${VERSION}`, `State: ${phase}${leaking ? ', heard in room' : ''}`,
+      `Microphone: ${engine.track ? engine.track.label || 'unnamed' : 'off'}`,
+      `Audio: ${engine.ctx ? `${engine.ctx.state}, ${engine.ctx.sampleRate} Hz, ${engine.mode}` : 'off'}`,
+      `Guard: ${!settings.guard ? 'off' : engine.headsetMic ? 'headset microphone in use' : 'on'}`,
+      `Volume ${settings.volume}, sensitivity ${settings.sensitivity}, hours ${settings.start} to ${settings.end}`,
+      navigator.userAgent,
+    ].join('\n');
     $('alarm').hidden = phase !== 'ringing';
     if (engine.running) {
       engine.command({ enabled: phase === 'ready' && open, jump: sensitivityToJump(settings.sensitivity) });
     }
-    const dim = active() && phase !== 'ringing' && !testing && Date.now() - lastTouch > DIM_AFTER_MS;
+    const dim = active() && !['ringing', 'calibrating'].includes(phase) && !testing && !knockTest() && Date.now() - lastTouch > DIM_AFTER_MS;
     if (dim && !document.body.classList.contains('dim')) scrollTo(0, 0);
     document.body.classList.toggle('dim', dim);
     $('night').hidden = !dim;
@@ -84,13 +102,23 @@
 
   function setPhase(next) { phase = next; render(); }
 
-  function showAlert(title, text, label, action) {
+  function showHint(text, ms = 8000) {
+    $('hint').textContent = text;
+    $('hint').hidden = !text;
+    clearTimeout(hintTimer);
+    if (text && ms) hintTimer = setTimeout(() => { $('hint').hidden = true; }, ms);
+  }
+
+  function showAlert(title, text, label, action, otherLabel, other) {
     $('alert').hidden = false;
     $('alert-title').textContent = title;
     $('alert-text').textContent = text;
     $('alert-action').hidden = !label;
     $('alert-action').textContent = label || '';
     alertAction = action || null;
+    $('alert-other').hidden = !otherLabel;
+    $('alert-other').textContent = otherLabel || '';
+    otherAction = other || null;
   }
   function hideAlert() { $('alert').hidden = true; alertAction = null; }
 
@@ -170,6 +198,8 @@
     const id = ++run;
     clearTimers();
     testing = forTest;
+    testUntil = 0;
+    showHint('');
     leaking = false;
     if (!recovering) { hideAlert(); armedAt = Date.now(); }
     setPhase('starting');
@@ -195,6 +225,8 @@
     run++;
     clearTimers();
     testing = recheck = false;
+    testUntil = 0;
+    showHint('');
     engine.stop();
     allowSleep();
     clearMeter();
@@ -203,7 +235,7 @@
   }
 
   function clearTimers() {
-    [ringTimer, coolTimer, retryTimer, deviceTimer].forEach(clearTimeout);
+    [ringTimer, coolTimer, retryTimer, deviceTimer, setupTimer].forEach(clearTimeout);
   }
 
   engine.addEventListener('trouble', ({ detail: reason }) => {
@@ -255,7 +287,13 @@
     showAlert(
       'The alarm can be heard in the room',
       'The alarm stays silent, backup included, until this is fixed. Connect your headphones and keep them away from the phone. If they are on, pick a different microphone below.',
-      'Check again', () => { if (phase === 'ready') checkHeadphones(); }
+      'Check again', () => { if (phase === 'ready') checkHeadphones(); },
+      'Turn the guard off (others may hear the alarm)', () => {
+        settings.guard = $('guard').checked = false;
+        save();
+        if (phase === 'ready') checkHeadphones();
+        else { leaking = false; hideAlert(); }
+      }
     );
   }
 
@@ -320,12 +358,83 @@
   }
 
   engine.addEventListener('trigger', ({ detail }) => {
-    if (phase !== 'ready' || !inWindow(new Date(), settings.start, settings.end)) return;
+    if (phase !== 'ready' || !isOpen()) return;
+    const wasTest = knockTest();
     const rang = ring('sound', settings.length);
     addLog(`${Math.round(detail.level)} dB, ${Math.round(detail.over)} above background${rang ? '' : ' (alarm blocked: heard in room)'}`);
-    if (!rang) startCooldown();
+    if (rang && wasTest) {
+      testUntil = 0;
+      showHint('It works: the sound was heard and the alarm rang. If it was too quiet, raise the alarm volume.', 20000);
+    }
+    if (!rang) {
+      showHint('Sound heard, but the alarm was held back because it would play out loud. See the red box.', 15000);
+      startCooldown();
+    }
   });
-  engine.addEventListener('level', ({ detail }) => { if (engine.running) drawLevel(detail); });
+  engine.addEventListener('level', ({ detail }) => {
+    if (!engine.running) return;
+    drawLevel(detail);
+    if (phase === 'calibrating') learnKnock(detail);
+    else if (phase === 'ready' && !isOpen() && detail.level > detail.line) {
+      showHint(`Sound heard. No alarm, because it is outside your hours (${clockText(settings.start)} to ${clockText(settings.end)}). Use “Test a knock now” to try it.`);
+    }
+  });
+
+  // ---------- Knock setup and test ----------
+  /** Makes sure the app is listening and may ring. Call straight from a tap. */
+  async function readyToTest() {
+    if (phase !== 'ready' && !(await start())) return false;
+    if (phase !== 'ready') return false;
+    if (settings.guard && leaking) {
+      $('alert').scrollIntoView({ block: 'center' });
+      return false;
+    }
+    return true;
+  }
+  async function testKnock() {
+    if (!(await readyToTest())) return;
+    testUntil = Date.now() + 120000;
+    showHint('');
+    render();
+  }
+  async function setUp() {
+    if (!(await readyToTest())) return;
+    knocks = [];
+    peak = null;
+    listenFrom = Date.now() + 1200; // skip the sound of the tap itself
+    showHint('Put the phone where it will stay and close the door. Then knock the way your parents do.', 0);
+    setPhase('calibrating');
+    clearTimeout(setupTimer);
+    setupTimer = setTimeout(() => {
+      if (phase !== 'calibrating') return;
+      showHint(`Only ${knocks.length} of ${KNOCKS} knocks were heard. Move the phone closer to the door and try again.`, 0);
+      setPhase('ready');
+    }, 60000);
+  }
+  /** Finds the loudest moment of each knock, then sets the line well below the softest. */
+  function learnKnock({ level, background }) {
+    const now = Date.now();
+    if (now < listenFrom) return;
+    const over = level - Math.max(background, FLOOR_DB);
+    if (!peak && over >= 9) peak = { over, at: now };
+    if (!peak) return;
+    peak.over = Math.max(peak.over, over);
+    if (now - peak.at < 400) return;
+    knocks.push(peak.over);
+    peak = null;
+    listenFrom = now + 300;
+    render();
+    if (knocks.length < KNOCKS) return;
+    clearTimeout(setupTimer);
+    const jump = Math.max(6, Math.min(...knocks) * 0.6);
+    settings.sensitivity = Math.min(100, Math.max(1, Math.round((36 - jump) / 0.3)));
+    $('sensitivity').value = settings.sensitivity;
+    showValues();
+    save();
+    testUntil = now + 120000;
+    showHint(`Sensitivity set to ${settings.sensitivity}. Now knock once more: the alarm should ring.`, 0);
+    setPhase('ready');
+  }
 
   async function testAlarm() {
     if (phase !== 'ready') {
@@ -335,6 +444,7 @@
         stop();
         leakAlert();
         $('alert-action').hidden = true;
+        $('alert-other').hidden = true;
         return;
       }
     }
@@ -410,6 +520,9 @@
 
   $('toggle').addEventListener('click', () => (phase === 'off' || phase === 'trouble' ? start() : stop()));
   $('test').addEventListener('click', testAlarm);
+  $('knock').addEventListener('click', testKnock);
+  $('setup').addEventListener('click', setUp);
+  $('alert-other').addEventListener('click', () => otherAction && otherAction());
   $('check').addEventListener('click', () => { if (phase === 'ready') checkHeadphones(); });
   $('dismiss').addEventListener('click', endRing);
   $('alert-action').addEventListener('click', () => alertAction && alertAction());

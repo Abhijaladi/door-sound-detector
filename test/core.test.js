@@ -78,8 +78,8 @@ test('fan slowly spinning up does not trigger', () => {
 });
 test('quiet rustle ignored at default, caught at high sensitivity', () => {
   const sr = 48000;
-  const b = noise(sr, 6, 0.0003);
-  addKnock(b, sr, 4, 0.01);
+  const b = noise(sr, 6, 0.0001);
+  addKnock(b, sr, 4, 0.004);
   assert.equal(run(sr, b, 60).length, 0);
   assert.equal(run(sr, b, 95).length, 1);
 });

@@ -8,7 +8,9 @@
   const CONFIRM_MS = 500;    // quiet start of each alarm while the guard listens
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  const volumeToGain = (v) => 0.9 * (v / 100) ** 2;
+  const volumeToGain = (v) => 0.9 * (v / 100) ** 1.4;
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   /** Events: level, trigger, leak, trouble(reason), devices */
   class AudioEngine extends EventTarget {
@@ -31,8 +33,8 @@
       if (!Ctx || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         throw Object.assign(new Error('unsupported'), { name: 'Unsupported' });
       }
-      const ctx = this.ctx = new Ctx({ latencyHint: 'interactive' });
-      const unlocked = ctx.resume();
+      let ctx = this.ctx = new Ctx({ latencyHint: 'interactive' });
+      const unlocked = ctx.resume().catch(() => {});
       const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
       if (deviceId) audio.deviceId = { ideal: deviceId };
 
@@ -52,7 +54,12 @@
       this.track.addEventListener('ended', () => this.fail(session, 'ended'));
 
       try {
-        await Promise.race([unlocked, wait(2000)]);
+        ctx = await this.freshContext(Ctx, ctx, unlocked);
+        if (session !== this.session) {
+          ctx.close().catch(() => {});
+          throw Object.assign(new Error('cancelled'), { name: 'Cancelled' });
+        }
+        this.ctx = ctx;
         if (ctx.state !== 'running') throw Object.assign(new Error('locked'), { name: 'AudioLocked' });
         this.master = ctx.createGain();
         this.master.gain.value = 0;
@@ -74,9 +81,47 @@
       this.silentSince = 0;
       this.running = true;
       ctx.addEventListener('statechange', () => {
-        if (session === this.session && ctx.state !== 'running') this.fail(session, 'suspended');
+        if (session === this.session && ctx.state !== 'running') this.recover(session, ctx);
       });
       this.watchdog = setInterval(() => this.checkHealth(session), 1000);
+    }
+
+    /**
+     * Opening the mic can change the iPhone's audio rate (Bluetooth does), and a
+     * context made before that may play nothing. Prefer one made afterwards.
+     */
+    async freshContext(Ctx, first, unlocked) {
+      const next = new Ctx({ latencyHint: 'interactive' });
+      await Promise.race([next.resume().catch(() => {}), wait(1000)]);
+      if (next.state === 'running') {
+        first.close().catch(() => {});
+        return next;
+      }
+      next.close().catch(() => {});
+      await Promise.race([unlocked, wait(1500)]);
+      if (first.state !== 'running') await Promise.race([first.resume().catch(() => {}), wait(1000)]);
+      return first;
+    }
+
+    /** Route changes pause audio for a moment. Only report it if it does not come back. */
+    async recover(session, ctx) {
+      if (this.recovering) return;
+      this.recovering = true;
+      for (let i = 0; i < 8 && session === this.session && ctx.state !== 'running'; i++) {
+        ctx.resume().catch(() => {});
+        await wait(250);
+      }
+      this.recovering = false;
+      if (session === this.session && ctx.state !== 'running') this.fail(session, 'suspended');
+    }
+
+    /**
+     * An iPhone listening through a headset's microphone also plays through that
+     * headset, and that mic can hear its own earpiece. So there is nothing to check.
+     */
+    get headsetMic() {
+      const label = this.track ? this.track.label : '';
+      return isIOS && label !== '' && !/iphone|ipad|ipod|built-in/i.test(label);
     }
 
     async connectMonitor(ctx) {
@@ -131,7 +176,7 @@
 
     checkHealth(session) {
       const now = performance.now();
-      if (this.ctx.state !== 'running') this.fail(session, 'suspended');
+      if (this.ctx.state !== 'running') this.recover(session, this.ctx);
       else if (now - this.lastData > 2500) this.fail(session, 'stalled');
       else if (this.silentSince && now - this.silentSince > 4000) this.fail(session, 'silent');
     }
@@ -181,7 +226,7 @@
     async headphoneCheck(volume) {
       const session = this.session;
       this.leaking = false;
-      this.command({ checkLeak: true });
+      this.command({ checkLeak: !this.headsetMic });
       this.playLoop();
       this.ramp(Math.max(PROBE_GAIN, Math.min(volumeToGain(volume), 0.05)), 0.003);
       const until = performance.now() + PROBE_MS;
@@ -199,6 +244,7 @@
     /** With the guard on, the first moments are quiet until the mic confirms no leak. */
     ring(volume, guard) {
       const full = volumeToGain(volume);
+      guard = guard && !this.headsetMic;
       this.leaking = false;
       this.playLoop();
       this.ringing = true;
